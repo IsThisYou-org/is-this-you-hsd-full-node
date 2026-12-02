@@ -1,0 +1,6 @@
+#!/bin/sh
+# Writable data lives on /opt/data. The root filesystem is read-only.
+# /run and /tmp are symlinks to /dev/shm. Then become busybox init.
+set -eu
+mkdir -p /opt/data/hsd /opt/data/logs
+exec /sbin/init

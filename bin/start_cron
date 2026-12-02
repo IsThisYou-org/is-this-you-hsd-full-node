@@ -1,0 +1,3 @@
+#!/bin/sh
+set -eu
+exec crond -f -S -l 9 -c /etc/crontabs

@@ -1,2 +1,159 @@
 # is-this-you-hsd-full-node
-Handshake Fulle Node - Dynamically built from handshake-org/hsd
+
+A read-only Alpine container for a Handshake full node.
+
+`hsd` is **not** stored in this repo. The image downloads a pinned release from [handshake-org/hsd](https://github.com/handshake-org/hsd) and builds it.
+
+The image also runs:
+
+- `rd_bit_proxy` on port 53. It splits queries by the RD bit.
+- the owner's `dig`
+- a daily cron job that sometimes runs `hsd-rpc compacttree`
+
+Licence: MIT.
+
+## What is pinned
+
+| Pin | Value |
+| --- | --- |
+| hsd tag | `v8.0.0` |
+| hsd commit | `9f013c1cb7f92edf94db69fbd69daf34adf655fb` |
+| tag archive sha256 | `1de0ebbbac6ca35d62353227176c7377203a82efbc27fdf08ad23dedb481ee28` |
+
+`v8.0.0` is the latest stable release. Master is a development version (`8.99.0`). It is not used.
+
+The three values live at the top of the [Dockerfile](Dockerfile). The build checks the sha256. It also checks the tag archive matches that commit.
+
+## Ports
+
+| Port | Role |
+| --- | --- |
+| 53/udp and 53/tcp | `rd_bit_proxy` |
+| 5349/udp and 5349/tcp | hsd authoritative DNS (`RD=0`) |
+| 5350/udp and 5350/tcp | hsd resolver (`RD=1`) |
+| 12038/tcp | hsd peer port |
+| 12037/tcp | hsd HTTP API. Localhost only. Not published by `dkrun`. |
+
+`dig +norec` means `RD=0`. `dig +rec` means `RD=1`. `RD=1` is the default for this `dig` when you pass `@server`.
+
+## Data
+
+The root filesystem is read-only. `/run` and `/tmp` point at `/dev/shm`.
+
+Persistent data is the `/opt/data` volume.
+
+| Path | Use |
+| --- | --- |
+| `/opt/data/hsd` | chain data |
+| `/opt/data/logs/messages` | syslog, unless you set a syslog env var |
+
+The first start has to sync the chain. On one machine that took about 48 hours and about 80 GB. After `hsd-rpc compacttree`, disk use dropped to about 43 GB.
+
+## Build
+
+`build.txt` is created at build time. It is gitignored. Do not commit it.
+
+```sh
+./dkmk
+```
+
+That writes `build.txt`, then runs `docker image build`.
+
+A clean rebuild:
+
+```sh
+./dkmk --no-cache
+```
+
+## Run
+
+`./dkrun` is the local wrapper. It publishes DNS on `192.168.1.145` and mounts `/opt/data/handshake-full-node`.
+
+Give the container a writable `/opt/data` volume and some shared memory. Port 53 needs to bind as root, then the proxy drops to `daemon`.
+
+```sh
+docker run -d --name hsd \
+  --read-only \
+  --shm-size=256m \
+  --cap-add NET_BIND_SERVICE \
+  -v hsd-data:/opt/data \
+  -p 53:53/udp -p 53:53/tcp \
+  -p 5349:5349/udp -p 5350:5350/udp \
+  -p 12038:12038 \
+  is-this-you-hsd-full-node
+```
+
+`./dktst` is `./dkrun` with a shell instead of init.
+
+## Environment
+
+| Variable | Effect |
+| --- | --- |
+| `SYSLOG_SERVER` | `<host[:port]>`. Forward syslog. Checked first. |
+| `SYSLOG_STDOUT` | Set to `Y` to write syslog to stdout. |
+| `HSD_LOG_LEVEL` | hsd log level. Default `info`. |
+| `HSD_ADDITIONAL_PARAMS` | Extra `hsd` arguments. |
+
+If neither syslog variable is set, logs go to `/opt/data/logs/messages`.
+
+`HSD_ADDITIONAL_PARAMS` **replaces** the default `--no-sig0 --no-wallet`. If you still want those, put them in the value yourself.
+
+v8.0.0 needs `--chain-migrate=4 --wallet-migrate=7` the first time an older chain is opened. `start_hsd` always passes them.
+
+## Processes
+
+busybox init is PID 1. `inittab` respawns one script per service. Each script ends with `exec`.
+
+| Script | Runs |
+| --- | --- |
+| `start_syslog` | `syslogd` |
+| `start_hsd` | `hsd` as user `hsd`, via `su-exec` |
+| `start_rd_bit_proxy` | port 53 proxy |
+| `start_cron` | `crond` |
+
+A failed start runs `sleep` with a distinct number so you can see it in `ps`.
+
+| Sleep | Meaning |
+| --- | --- |
+| 1001 | hsd could not start |
+| 1002 | `rd_bit_proxy` binary is missing |
+| 1003 | log directory could not be created |
+
+Cron runs `cron_job` at 03:00, 04:00, and 05:00 UTC. The job runs `hsd-rpc compacttree` about 1 time in 100, so about once a month.
+
+## dig
+
+`bin/dig` is the owner's musl `dig` binary. It is the same file shipped in `IsThisYou-org/is-this-you-dns-host`.
+
+The source is `dig.c` inside the private repo `james-stevens/giant-dns-src` (commit `eb36843d24c0f3563c34b5b8888b332eff9356b0`). It is not a standalone program. The binary is linked with the Giant DNS library (`dns`, `rr`, `libbigdb`, `groups`, and others). That tree is private. This public image cannot clone it during CI.
+
+The binary is copied in as-is. It is not rebuilt.
+
+```sh
+dig -s 1.1.1.1 example.com A
+dig @127.0.0.1 +norec .
+```
+
+## Bump hsd
+
+1. Pick a stable release tag from [hsd releases](https://github.com/handshake-org/hsd/releases). Skip release candidates.
+2. Note the commit the tag points at.
+3. Download the GitHub tag archive and take its sha256:
+
+```sh
+curl -fsSL -o hsd.tar.gz \
+  https://github.com/handshake-org/hsd/archive/refs/tags/vX.Y.Z.tar.gz
+sha256sum hsd.tar.gz
+```
+
+4. Edit the three `ARG` lines at the top of the Dockerfile.
+5. If the release notes change the migrate numbers, edit `bin/start_hsd`.
+6. Run `./dkmk --no-cache`.
+
+No patches are applied. The owner's hsd patches are already in upstream.
+
+## CI
+
+GitHub Actions builds the image, checks the binaries, and runs a live test. It does not push to Docker Hub.
+
+`push_to_docker` and `push_to_repo` are local publish scripts. CI does not run them.

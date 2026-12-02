@@ -1,0 +1,6 @@
+build.txt
+rd_bit_proxy/*.o
+rd_bit_proxy/rd_bit_proxy
+rd_bit_proxy/depends
+rd_bit_proxy/depends.include
+rd_bit_proxy/.depends.*
