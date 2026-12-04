@@ -1,0 +1,9 @@
+.git
+.github
+*.md
+dkmk
+dkrun
+dktst
+push_to_docker
+push_to_repo
+list

@@ -1,0 +1,2 @@
+#!/bin/sh
+killall rd_bit_proxy syslogd crond node logger 2>/dev/null || true

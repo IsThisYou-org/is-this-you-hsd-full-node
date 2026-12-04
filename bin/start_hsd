@@ -1,0 +1,24 @@
+#!/bin/sh
+# 1001 is the hsd start failure. ps shows "sleep 1001".
+set -eu
+
+log="${HSD_LOG_LEVEL:-info}"
+extra="${HSD_ADDITIONAL_PARAMS:- --no-sig0 --no-wallet}"
+
+dir="/opt/data/hsd"
+mkdir -p "${dir}" || exec sleep 1001
+chown -R hsd:hsd "${dir}" || exec sleep 1001
+
+if ! test -x /usr/local/hsd/bin/hsd
+	then
+		exec sleep 1001
+	fi
+
+listen="--ns-host 0.0.0.0 --rs-host 0.0.0.0"
+migrate="--chain-migrate=4 --wallet-migrate=7"
+data_dir="--prefix=${dir}"
+log_level="--log-level=${log}"
+
+params="${listen} ${migrate} ${data_dir} ${extra} ${log_level}"
+
+exec su-exec hsd /bin/sh -c "exec /usr/local/hsd/bin/hsd ${params} 2>&1 | logger -t hsd"

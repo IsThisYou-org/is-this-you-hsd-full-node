@@ -1,0 +1,8 @@
+# busybox init. One respawn entry per daemon.
+# A failed start does not exit: the script execs sleep with a distinct
+# argument (1001 hsd, 1002 rd_bit_proxy, 1003 syslog).
+::respawn:/usr/local/bin/start_syslog
+::respawn:/usr/local/bin/start_hsd
+::respawn:/usr/local/bin/start_rd_bit_proxy
+::respawn:/usr/local/bin/start_cron
+::shutdown:/usr/local/bin/start_shutdown

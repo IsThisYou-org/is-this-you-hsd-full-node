@@ -1,0 +1,118 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: date +%Y%m%d.%H%M > build.txt && docker build -t is-this-you-hsd-full-node:ci .
+
+      - name: Check binaries
+        run: |
+          set -eu
+          docker run --rm --entrypoint /bin/sh is-this-you-hsd-full-node:ci -c '
+            set -eu
+            test -x /usr/local/hsd/bin/hsd
+            test -x /usr/local/hsd/bin/hsd-rpc
+            test -x /usr/local/bin/rd_bit_proxy
+            test -x /usr/local/bin/dig
+            test -x /usr/local/bin/start_up
+            test -x /usr/local/bin/start_hsd
+            test -x /usr/local/bin/start_syslog
+            test -x /usr/local/bin/start_rd_bit_proxy
+            test -x /usr/local/bin/start_cron
+            test -x /usr/local/bin/cron_job
+            test "$(readlink /run)" = /dev/shm
+            test "$(readlink /tmp)" = /dev/shm
+            grep -q "^tag=v8.0.0$" /usr/local/hsd/UPSTREAM
+            grep -q "^commit=9f013c1cb7f92edf94db69fbd69daf34adf655fb$" /usr/local/hsd/UPSTREAM
+            node -e "const p=require(\"/usr/local/hsd/package.json\"); if (p.version !== \"8.0.0\") process.exit(1)"
+            /usr/local/bin/dig -Q >/tmp/dig-help 2>&1 || true
+            grep -q "Usage: dig" /tmp/dig-help
+            /usr/local/bin/rd_bit_proxy -h >/tmp/proxy-help 2>&1 || true
+            grep -q "root_proxy" /tmp/proxy-help
+          '
+
+      - name: Live dig query
+        run: |
+          set -eu
+          docker run --rm --entrypoint /usr/local/bin/dig is-this-you-hsd-full-node:ci \
+            -s 1.1.1.1 example.com A | tee /tmp/dig-out.txt
+          grep -q "example.com" /tmp/dig-out.txt
+          grep -q "IN" /tmp/dig-out.txt
+
+      - name: Live node
+        run: |
+          set -eu
+          docker run -d --name hsd-ci \
+            --read-only \
+            --shm-size=256m \
+            --cap-add NET_BIND_SERVICE \
+            -e SYSLOG_STDOUT=Y \
+            -e HSD_LOG_LEVEL=info \
+            -v hsd-ci-data:/opt/data \
+            is-this-you-hsd-full-node:ci
+          cleanup() {
+            echo "---- docker logs ----"
+            docker logs hsd-ci || true
+            echo "---- ps ----"
+            docker exec hsd-ci ps w || true
+            echo "---- docker diff ----"
+            docker diff hsd-ci || true
+            docker rm -f hsd-ci >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          ok=0
+          for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+            # /proc/net/udp local ports: 53=0035, 5349=14E5, 5350=14E6
+            if docker exec hsd-ci sh -c 'ports=$(awk "NR>1 {print \$2}" /proc/net/udp /proc/net/udp6); echo "$ports" | grep -qi ":0035" && echo "$ports" | grep -qi ":14E5" && echo "$ports" | grep -qi ":14E6"'; then
+              ok=1
+              break
+            fi
+            sleep 3
+          done
+          if [ "$ok" != 1 ]; then
+            echo "hsd or the proxy did not open DNS ports"
+            exit 1
+          fi
+          docker exec hsd-ci sh -c 'ps w | grep -E "[s]yslogd|[c]rond|[r]d_bit_proxy|[h]sd"'
+          # RD=0 goes to authoritative hsd. "." NS answers before the chain is synced.
+          auth_ok=0
+          for _ in 1 2 3 4 5 6 7 8 9 10; do
+            if docker exec hsd-ci /usr/local/bin/dig -s 127.0.0.1 . NS | tee /tmp/proxy-auth.txt | grep -q "SERVER:"; then
+              auth_ok=1
+              break
+            fi
+            sleep 2
+          done
+          test "$auth_ok" = 1
+          grep -q "NOERROR" /tmp/proxy-auth.txt
+          grep -q "aa" /tmp/proxy-auth.txt
+          # RD=1 goes to the resolver. SERVFAIL is fine before sync. The proxy must answer.
+          rec_ok=0
+          for _ in 1 2 3 4 5 6 7 8; do
+            if docker exec hsd-ci /usr/local/bin/dig -s 127.0.0.1 -r example.com A | tee /tmp/proxy-rec.txt | grep -q "SERVER:"; then
+              rec_ok=1
+              break
+            fi
+            sleep 2
+          done
+          test "$rec_ok" = 1
+          grep -q "rd" /tmp/proxy-rec.txt
+          readonly=$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' hsd-ci)
+          test "$readonly" = "true"
+          diff=$(docker diff hsd-ci || true)
+          if [ -n "$diff" ]; then
+            echo "container root filesystem changed:"
+            printf '%s\n' "$diff"
+            exit 1
+          fi
+          docker exec hsd-ci sh -c 'test "$(readlink /run)" = /dev/shm && test "$(readlink /tmp)" = /dev/shm'
+          docker exec hsd-ci sh -c 'test -d /opt/data/hsd && test -d /opt/data/logs'
