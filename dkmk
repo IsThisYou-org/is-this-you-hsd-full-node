@@ -1,4 +1,31 @@
 #! /bin/bash
+set -eu
 
 date +%Y%m%d.%H%M > build.txt
-docker image build -t $(cat list) . $*
+
+# shellcheck disable=SC1091
+. "$(dirname "$0")/hsd-pin"
+
+image=$(cat list)
+
+# Pass the pin unless the caller already set a tag, commit, or hash.
+# A different release is: ./dkmk --build-arg HSD_TAG=vX.Y.Z
+use_pin=1
+for arg in "$@"; do
+  case "${arg}" in
+    *HSD_TAG=*|*HSD_COMMIT=*|*HSD_TARBALL_SHA256=*)
+      use_pin=0
+      ;;
+  esac
+done
+
+if [ "${use_pin}" -eq 1 ]; then
+  docker image build \
+    -t "${image}" \
+    --build-arg "HSD_TAG=${HSD_PIN_TAG}" \
+    --build-arg "HSD_COMMIT=${HSD_PIN_COMMIT}" \
+    --build-arg "HSD_TARBALL_SHA256=${HSD_PIN_SHA256}" \
+    . "$@"
+else
+  docker image build -t "${image}" . "$@"
+fi

@@ -12,12 +12,28 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build image
-        run: date +%Y%m%d.%H%M > build.txt && docker build -t is-this-you-hsd-full-node:ci .
+        run: |
+          set -eu
+          . ./hsd-pin
+          grep -q "^ARG HSD_TAG=${HSD_PIN_TAG}$" Dockerfile
+          date +%Y%m%d.%H%M > build.txt
+          docker build \
+            --build-arg "HSD_TAG=${HSD_PIN_TAG}" \
+            --build-arg "HSD_COMMIT=${HSD_PIN_COMMIT}" \
+            --build-arg "HSD_TARBALL_SHA256=${HSD_PIN_SHA256}" \
+            -t is-this-you-hsd-full-node:ci .
 
       - name: Check binaries
         run: |
           set -eu
-          docker run --rm --entrypoint /bin/sh is-this-you-hsd-full-node:ci -c '
+          . ./hsd-pin
+          version=${HSD_PIN_TAG#v}
+          docker run --rm \
+            -e "EXPECT_TAG=${HSD_PIN_TAG}" \
+            -e "EXPECT_COMMIT=${HSD_PIN_COMMIT}" \
+            -e "EXPECT_SHA=${HSD_PIN_SHA256}" \
+            -e "EXPECT_VERSION=${version}" \
+            --entrypoint /bin/sh is-this-you-hsd-full-node:ci -c '
             set -eu
             test -x /usr/local/hsd/bin/hsd
             test -x /usr/local/hsd/bin/hsd-rpc
@@ -31,9 +47,10 @@ jobs:
             test -x /usr/local/bin/cron_job
             test "$(readlink /run)" = /dev/shm
             test "$(readlink /tmp)" = /dev/shm
-            grep -q "^tag=v8.0.0$" /usr/local/hsd/UPSTREAM
-            grep -q "^commit=9f013c1cb7f92edf94db69fbd69daf34adf655fb$" /usr/local/hsd/UPSTREAM
-            node -e "const p=require(\"/usr/local/hsd/package.json\"); if (p.version !== \"8.0.0\") process.exit(1)"
+            grep -q "^tag=${EXPECT_TAG}$" /usr/local/hsd/UPSTREAM
+            grep -q "^commit=${EXPECT_COMMIT}$" /usr/local/hsd/UPSTREAM
+            grep -q "^sha256=${EXPECT_SHA}$" /usr/local/hsd/UPSTREAM
+            node -e "const p=require(\"/usr/local/hsd/package.json\"); if (p.version !== process.env.EXPECT_VERSION) process.exit(1)"
             /usr/local/bin/dig -Q >/tmp/dig-help 2>&1 || true
             grep -q "Usage: dig" /tmp/dig-help
             /usr/local/bin/rd_bit_proxy -h >/tmp/proxy-help 2>&1 || true
@@ -116,3 +133,31 @@ jobs:
           fi
           docker exec hsd-ci sh -c 'test "$(readlink /run)" = /dev/shm && test "$(readlink /tmp)" = /dev/shm'
           docker exec hsd-ci sh -c 'test -d /opt/data/hsd && test -d /opt/data/logs'
+
+  tag-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build current tag with no commit or hash
+        run: |
+          set -eu
+          . ./hsd-pin
+          version=${HSD_PIN_TAG#v}
+          date +%Y%m%d.%H%M > build.txt
+          docker build \
+            --build-arg "HSD_TAG=${HSD_PIN_TAG}" \
+            -t is-this-you-hsd-full-node:tag-only .
+          docker run --rm \
+            -e "EXPECT_TAG=${HSD_PIN_TAG}" \
+            -e "EXPECT_VERSION=${version}" \
+            --entrypoint /bin/sh is-this-you-hsd-full-node:tag-only -c '
+            set -eu
+            test -x /usr/local/hsd/bin/hsd
+            test -x /usr/local/hsd/bin/hsd-rpc
+            grep -q "^tag=${EXPECT_TAG}$" /usr/local/hsd/UPSTREAM
+            grep -q "^commit=unverified$" /usr/local/hsd/UPSTREAM
+            grep -q "^sha256=unverified$" /usr/local/hsd/UPSTREAM
+            node -e "const p=require(\"/usr/local/hsd/package.json\"); if (p.version !== process.env.EXPECT_VERSION) process.exit(1)"
+          '

@@ -2,7 +2,7 @@
 
 Read-only Alpine 3.24 image for a Handshake full node.
 
-`hsd` v8.0.0 is downloaded from upstream at build time and checked against a pinned commit and sha256. It is not stored in the git repo.
+`hsd` v8.0.0 is the default. It is downloaded from upstream at build time and is not stored in the git repo. A build with this repo's `./dkmk` also checks the pinned commit and sha256.
 
 Full notes: <https://github.com/IsThisYou-org/is-this-you-hsd-full-node>
 
@@ -20,6 +20,15 @@ docker run -d --name hsd \
   -p 5349:5349/udp -p 5350:5350/udp \
   -p 12038:12038 \
   is-this-you-hsd-full-node
+```
+
+## Another release
+
+Build a different hsd tag with one build arg. Create `build.txt` first. The Dockerfile copies it. Pass `HSD_COMMIT` or `HSD_TARBALL_SHA256` as well when you want that check. Otherwise it is skipped.
+
+```sh
+date +%Y%m%d.%H%M > build.txt
+docker build --build-arg HSD_TAG=vX.Y.Z -t is-this-you-hsd-full-node .
 ```
 
 ## Ports
