@@ -22,7 +22,9 @@ Licence: MIT.
 
 `v8.0.0` is the latest stable release. Master is a development version (`8.99.0`). It is not used.
 
-The three values live at the top of the [Dockerfile](Dockerfile). The build checks the sha256. It also checks the tag archive matches that commit.
+The pin is [`hsd-pin`](hsd-pin). `./dkmk` and CI pass it as `HSD_TAG`, `HSD_COMMIT`, and `HSD_TARBALL_SHA256`, so that build checks the sha256 and checks the tag archive matches that commit.
+
+`HSD_TAG` is required. Its Dockerfile default is `v8.0.0`, the same tag as the pin. `HSD_COMMIT` and `HSD_TARBALL_SHA256` default to empty. An empty value skips that check. A skipped check is recorded as `unverified` in `/usr/local/hsd/UPSTREAM`.
 
 ## Ports
 
@@ -57,13 +59,43 @@ The first start has to sync the chain. On one machine that took about 48 hours a
 ./dkmk
 ```
 
-That writes `build.txt`, then runs `docker image build`.
+That writes `build.txt`, then builds the pinned release and checks its commit and archive hash.
 
 A clean rebuild:
 
 ```sh
 ./dkmk --no-cache
 ```
+
+`docker build` on its own uses the Dockerfile defaults. The default tag is built, and the commit and hash checks are skipped.
+
+## Build another release
+
+Pass `HSD_TAG`. That is the only build arg you need to change:
+
+```sh
+./dkmk --build-arg HSD_TAG=vX.Y.Z
+```
+
+The same flag works with `docker build`. Create `build.txt` first. The Dockerfile copies it.
+
+```sh
+date +%Y%m%d.%H%M > build.txt
+docker build --build-arg HSD_TAG=vX.Y.Z -t is-this-you-hsd-full-node .
+```
+
+The commit and archive checks are skipped, because those values belong to the pin. `/usr/local/hsd/UPSTREAM` records `unverified` for each skipped check. The image still checks that `package.json` has the tag with the leading `v` removed (`vX.Y.Z` expects version `X.Y.Z`).
+
+To check a different release, pass its commit and tag-archive sha256 as well:
+
+```sh
+./dkmk \
+  --build-arg HSD_TAG=vX.Y.Z \
+  --build-arg HSD_COMMIT=<commit> \
+  --build-arg HSD_TARBALL_SHA256=<sha256>
+```
+
+If you set any of those three, `./dkmk` forwards only the values you passed. Leave `HSD_COMMIT` or `HSD_TARBALL_SHA256` empty to skip that check.
 
 ## Run
 
@@ -146,14 +178,16 @@ curl -fsSL -o hsd.tar.gz \
 sha256sum hsd.tar.gz
 ```
 
-4. Edit the three `ARG` lines at the top of the Dockerfile.
-5. If the release notes change the migrate numbers, edit `bin/start_hsd`.
-6. Run `./dkmk --no-cache`.
+4. Put the tag, commit, and sha256 in [`hsd-pin`](hsd-pin).
+5. Set `ARG HSD_TAG` in the Dockerfile to that same tag.
+6. Update the table in this file.
+7. If the release notes change the migrate numbers, edit `bin/start_hsd`.
+8. Run `./dkmk --no-cache`.
 
 No patches are applied. The owner's hsd patches are already in upstream.
 
 ## CI
 
-GitHub Actions builds the image, checks the binaries, and runs a live test. It does not push to Docker Hub.
+GitHub Actions builds the pinned release, checks the binaries, and runs a live test. It also builds that same tag with no commit or hash, and checks that those two are recorded as `unverified`. It does not push to Docker Hub.
 
 `push_to_docker` and `push_to_repo` are local publish scripts. CI does not run them.

@@ -1,15 +1,20 @@
 # Handshake full node. hsd is fetched from upstream at build time.
 # It is not stored in this repository.
 #
-# Pin (edit all three together when you bump hsd):
-#   HSD_TAG            release tag
-#   HSD_COMMIT         commit that tag points at
-#   HSD_TARBALL_SHA256 sha256 of the GitHub tag archive
+# HSD_TAG is the release to build. It is required and defaults to v8.0.0.
+# HSD_COMMIT and HSD_TARBALL_SHA256 are optional and default to empty.
+# A set value is checked. An empty value skips that check.
+#
+# The pin for the release this repo ships is in hsd-pin.
+# ./dkmk and CI pass those three values, so that build still checks both.
+# Another release needs only the tag:
+#
+#   docker build --build-arg HSD_TAG=vX.Y.Z .
 FROM alpine:3.24 AS builder
 
 ARG HSD_TAG=v8.0.0
-ARG HSD_COMMIT=9f013c1cb7f92edf94db69fbd69daf34adf655fb
-ARG HSD_TARBALL_SHA256=1de0ebbbac6ca35d62353227176c7377203a82efbc27fdf08ad23dedb481ee28
+ARG HSD_COMMIT=
+ARG HSD_TARBALL_SHA256=
 
 RUN apk add --no-cache \
         bash \
@@ -29,26 +34,51 @@ RUN apk add --no-cache \
 
 WORKDIR /src
 
-# Check the tag archive, then check it is the same tree as HSD_COMMIT.
-RUN set -eu \
-    && curl -fsSL -o hsd-tag.tar.gz \
-        "https://github.com/handshake-org/hsd/archive/refs/tags/${HSD_TAG}.tar.gz" \
-    && echo "${HSD_TARBALL_SHA256}  hsd-tag.tar.gz" | sha256sum -c - \
-    && curl -fsSL -o hsd-commit.tar.gz \
-        "https://github.com/handshake-org/hsd/archive/${HSD_COMMIT}.tar.gz" \
-    && mkdir -p check \
-    && tar -xzf hsd-tag.tar.gz -C check \
-    && tar -xzf hsd-commit.tar.gz -C check \
-    && tag_dir="$(find check -mindepth 1 -maxdepth 1 -type d -name 'hsd-8*' | head -n 1)" \
-    && commit_dir="$(find check -mindepth 1 -maxdepth 1 -type d -name "hsd-${HSD_COMMIT}*" | head -n 1)" \
-    && test -n "${tag_dir}" \
-    && test -n "${commit_dir}" \
-    && diff -rq "${tag_dir}" "${commit_dir}" \
-    && mv "${tag_dir}" /src/hsd \
-    && rm -rf check hsd-tag.tar.gz hsd-commit.tar.gz \
-    && grep -q '"version": "8.0.0"' /src/hsd/package.json \
-    && printf 'tag=%s\ncommit=%s\nsha256=%s\n' \
-        "${HSD_TAG}" "${HSD_COMMIT}" "${HSD_TARBALL_SHA256}" > /src/hsd/UPSTREAM
+# Download the tag archive. Check the hash and the commit when those
+# build args are set. Skipped checks are recorded as unverified.
+RUN set -eu; \
+    if [ -z "${HSD_TAG}" ]; then \
+      echo "HSD_TAG is required" >&2; \
+      exit 1; \
+    fi; \
+    curl -fsSL -o hsd-tag.tar.gz \
+      "https://github.com/handshake-org/hsd/archive/refs/tags/${HSD_TAG}.tar.gz"; \
+    if [ -n "${HSD_TARBALL_SHA256}" ]; then \
+      echo "${HSD_TARBALL_SHA256}  hsd-tag.tar.gz" | sha256sum -c -; \
+      sha_note=${HSD_TARBALL_SHA256}; \
+    else \
+      sha_note=unverified; \
+    fi; \
+    mkdir -p tag-src; \
+    tar -xzf hsd-tag.tar.gz -C tag-src; \
+    set -- tag-src/*/; \
+    if [ "$#" -ne 1 ] || [ ! -d "$1" ]; then \
+      echo "tag archive should contain one top-level directory" >&2; \
+      exit 1; \
+    fi; \
+    tag_dir=${1%/}; \
+    if [ -n "${HSD_COMMIT}" ]; then \
+      curl -fsSL -o hsd-commit.tar.gz \
+        "https://github.com/handshake-org/hsd/archive/${HSD_COMMIT}.tar.gz"; \
+      mkdir -p commit-src; \
+      tar -xzf hsd-commit.tar.gz -C commit-src; \
+      set -- commit-src/*/; \
+      if [ "$#" -ne 1 ] || [ ! -d "$1" ]; then \
+        echo "commit archive should contain one top-level directory" >&2; \
+        exit 1; \
+      fi; \
+      commit_dir=${1%/}; \
+      diff -rq "${tag_dir}" "${commit_dir}"; \
+      commit_note=${HSD_COMMIT}; \
+    else \
+      commit_note=unverified; \
+    fi; \
+    mv "${tag_dir}" /src/hsd; \
+    rm -rf tag-src commit-src hsd-tag.tar.gz hsd-commit.tar.gz; \
+    hsd_version=${HSD_TAG#v}; \
+    node -e 'const p=require("/src/hsd/package.json"); if (p.version !== process.argv[1]) { console.error("expected package.json version " + process.argv[1] + ", found " + p.version); process.exit(1); }' "${hsd_version}"; \
+    printf 'tag=%s\ncommit=%s\nsha256=%s\n' \
+      "${HSD_TAG}" "${commit_note}" "${sha_note}" > /src/hsd/UPSTREAM
 
 WORKDIR /src/hsd
 RUN npm ci --omit=dev \

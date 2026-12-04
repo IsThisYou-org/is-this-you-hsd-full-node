@@ -1,0 +1,5 @@
+# Pinned hsd release. ./dkmk and CI pass these as build args.
+# Keep ARG HSD_TAG in the Dockerfile set to the same tag.
+HSD_PIN_TAG=v8.0.0
+HSD_PIN_COMMIT=9f013c1cb7f92edf94db69fbd69daf34adf655fb
+HSD_PIN_SHA256=1de0ebbbac6ca35d62353227176c7377203a82efbc27fdf08ad23dedb481ee28
