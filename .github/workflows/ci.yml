@@ -93,7 +93,6 @@ jobs:
           docker run -d --name hsd-ci \
             --read-only \
             --shm-size=256m \
-            --cap-add NET_BIND_SERVICE \
             -e SYSLOG_STDOUT=Y \
             -e HSD_LOG_LEVEL=info \
             -v hsd-ci-data:/opt/data \
