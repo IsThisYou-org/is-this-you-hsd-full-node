@@ -69,6 +69,15 @@ A clean rebuild:
 
 `docker build` on its own uses the Dockerfile defaults. The default tag is built, and the commit and hash checks are skipped.
 
+`npm ci` compiles bcrypto, bdb, goosig, and unbound. The image keeps each module's compiled addon and removes the rest of that module's node-gyp build directory. A `.node` file stays when its parent directory is not named `obj.target`.
+
+| Module | Kept file |
+| --- | --- |
+| bcrypto | `node_modules/bcrypto/build/Release/bcrypto.node` |
+| bdb | `node_modules/bdb/build/Release/leveldown.node` |
+| goosig | `node_modules/goosig/build/Release/goosig.node` |
+| unbound | `node_modules/unbound/build/Release/node_unbound.node` |
+
 ## Build another release
 
 Pass `HSD_TAG`. That is the only build arg you need to change:
@@ -188,6 +197,6 @@ No patches are applied. The owner's hsd patches are already in upstream.
 
 ## CI
 
-GitHub Actions builds the pinned release, checks the binaries, and runs a live test. It also builds that same tag with no commit or hash, and checks that those two are recorded as `unverified`. It does not push to Docker Hub.
+GitHub Actions builds the pinned release, checks the binaries and the compiled native modules, and runs a live test. It also builds that same tag with no commit or hash, and checks that those two are recorded as `unverified`. It does not push to Docker Hub.
 
 `push_to_docker` and `push_to_repo` are local publish scripts. CI does not run them.

@@ -51,6 +51,28 @@ jobs:
             grep -q "^commit=${EXPECT_COMMIT}$" /usr/local/hsd/UPSTREAM
             grep -q "^sha256=${EXPECT_SHA}$" /usr/local/hsd/UPSTREAM
             node -e "const p=require(\"/usr/local/hsd/package.json\"); if (p.version !== process.env.EXPECT_VERSION) process.exit(1)"
+            native=/usr/local/hsd/node_modules
+            test -f "$native/bcrypto/build/Release/bcrypto.node"
+            test -f "$native/bdb/build/Release/leveldown.node"
+            test -f "$native/goosig/build/Release/goosig.node"
+            test -f "$native/unbound/build/Release/node_unbound.node"
+            found=$(find \
+              "$native/bcrypto/build" \
+              "$native/bdb/build" \
+              "$native/goosig/build" \
+              "$native/unbound/build" \
+              \( -type f -o -type l \) | sort)
+            expected=$(printf "%s\n" \
+              "$native/bcrypto/build/Release/bcrypto.node" \
+              "$native/bdb/build/Release/leveldown.node" \
+              "$native/goosig/build/Release/goosig.node" \
+              "$native/unbound/build/Release/node_unbound.node" | sort)
+            if [ "$found" != "$expected" ]; then
+              echo "native build tree mismatch" >&2
+              printf "%s\n" "$found" >&2
+              exit 1
+            fi
+            node -e "require(\"/usr/local/hsd/node_modules/bcrypto\"); require(\"/usr/local/hsd/node_modules/bdb\"); require(\"/usr/local/hsd/node_modules/goosig\")"
             /usr/local/bin/dig -Q >/tmp/dig-help 2>&1 || true
             grep -q "Usage: dig" /tmp/dig-help
             /usr/local/bin/rd_bit_proxy -h >/tmp/proxy-help 2>&1 || true
@@ -160,4 +182,26 @@ jobs:
             grep -q "^commit=unverified$" /usr/local/hsd/UPSTREAM
             grep -q "^sha256=unverified$" /usr/local/hsd/UPSTREAM
             node -e "const p=require(\"/usr/local/hsd/package.json\"); if (p.version !== process.env.EXPECT_VERSION) process.exit(1)"
+            native=/usr/local/hsd/node_modules
+            test -f "$native/bcrypto/build/Release/bcrypto.node"
+            test -f "$native/bdb/build/Release/leveldown.node"
+            test -f "$native/goosig/build/Release/goosig.node"
+            test -f "$native/unbound/build/Release/node_unbound.node"
+            found=$(find \
+              "$native/bcrypto/build" \
+              "$native/bdb/build" \
+              "$native/goosig/build" \
+              "$native/unbound/build" \
+              \( -type f -o -type l \) | sort)
+            expected=$(printf "%s\n" \
+              "$native/bcrypto/build/Release/bcrypto.node" \
+              "$native/bdb/build/Release/leveldown.node" \
+              "$native/goosig/build/Release/goosig.node" \
+              "$native/unbound/build/Release/node_unbound.node" | sort)
+            if [ "$found" != "$expected" ]; then
+              echo "native build tree mismatch" >&2
+              printf "%s\n" "$found" >&2
+              exit 1
+            fi
+            node -e "require(\"/usr/local/hsd/node_modules/bcrypto\"); require(\"/usr/local/hsd/node_modules/bdb\"); require(\"/usr/local/hsd/node_modules/goosig\")"
           '
