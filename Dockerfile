@@ -84,6 +84,13 @@ WORKDIR /src/hsd
 RUN npm ci --omit=dev \
     && chmod 755 bin/*
 
+# node-gyp leaves object files, static libraries, and makefiles in each
+# module's build directory. A .node file stays unless its parent
+# directory is named obj.target.
+COPY scripts/clean-native-build.js /tmp/clean-native-build.js
+RUN node /tmp/clean-native-build.js /src/hsd/node_modules \
+    && rm -f /tmp/clean-native-build.js
+
 WORKDIR /src
 COPY compat /src/compat
 COPY rd_bit_proxy /src/rd_bit_proxy
