@@ -14,7 +14,6 @@ Mount a volume on `/opt/data`. The chain lives in `/opt/data/hsd`. The first syn
 docker run -d --name hsd \
   --read-only \
   --shm-size=256m \
-  --cap-add NET_BIND_SERVICE \
   -v hsd-data:/opt/data \
   -p 53:53/udp -p 53:53/tcp \
   -p 5349:5349/udp -p 5350:5350/udp \
