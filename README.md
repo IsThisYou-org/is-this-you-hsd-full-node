@@ -7,7 +7,7 @@ A read-only Alpine container for a Handshake full node.
 The image also runs:
 
 - `rd_bit_proxy` on port 53. It splits queries by the RD bit.
-- the owner's `dig`
+- `dig`, built from [mini-dig](https://github.com/james-stevens/mini-dig)
 - a daily cron job that sometimes runs `hsd-rpc compacttree`
 
 Licence: MIT.
@@ -18,13 +18,17 @@ Licence: MIT.
 | --- | --- |
 | hsd tag | `v8.0.0` |
 | hsd commit | `9f013c1cb7f92edf94db69fbd69daf34adf655fb` |
-| tag archive sha256 | `1de0ebbbac6ca35d62353227176c7377203a82efbc27fdf08ad23dedb481ee28` |
+| hsd tag archive sha256 | `1de0ebbbac6ca35d62353227176c7377203a82efbc27fdf08ad23dedb481ee28` |
+| mini-dig commit | `ca29a0233b2be785a0f69e2de9e7e05dc6db4380` |
+| mini-dig archive sha256 | `986b001268b4ca33b24aa554dd9f7eca54fd06e8f8b0e970358c001d684bd0c9` |
 
 `v8.0.0` is the latest stable release. Master is a development version (`8.99.0`). It is not used.
 
 The pin is [`hsd-pin`](hsd-pin). `./dkmk` and CI pass it as `HSD_TAG`, `HSD_COMMIT`, and `HSD_TARBALL_SHA256`, so that build checks the sha256 and checks the tag archive matches that commit.
 
 `HSD_TAG` is required. Its Dockerfile default is `v8.0.0`, the same tag as the pin. `HSD_COMMIT` and `HSD_TARBALL_SHA256` default to empty. An empty value skips that check. A skipped check is recorded as `unverified` in `/usr/local/hsd/UPSTREAM`.
+
+`MINI_DIG_COMMIT` and `MINI_DIG_SHA256` default to the mini-dig pin in the Dockerfile. The build checks that archive hash.
 
 ## Ports
 
@@ -163,11 +167,7 @@ Cron runs `cron_job` at 03:00, 04:00, and 05:00 UTC. The job runs `hsd-rpc compa
 
 ## dig
 
-`bin/dig` is the owner's musl `dig` binary. It is the same file shipped in `IsThisYou-org/is-this-you-dns-host`.
-
-The source is `dig.c` inside the private repo `james-stevens/giant-dns-src` (commit `eb36843d24c0f3563c34b5b8888b332eff9356b0`). It is not a standalone program. The binary is linked with the Giant DNS library (`dns`, `rr`, `libbigdb`, `groups`, and others). That tree is private. This public image cannot clone it during CI.
-
-The binary is copied in as-is. It is not rebuilt.
+The image builds `dig` from [mini-dig](https://github.com/james-stevens/mini-dig). The builder downloads the pinned commit archive, checks the sha256, compiles with Alpine's `gcc` and `make`, and installs `/usr/local/bin/dig`.
 
 ```sh
 dig -s 1.1.1.1 example.com A
