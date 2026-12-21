@@ -2,7 +2,7 @@
 
 Read-only Alpine 3.24 image for a Handshake full node.
 
-`hsd` v8.0.0 is the default. It is downloaded from upstream at build time and is not stored in the git repo. A build with this repo's `./dkmk` also checks the pinned commit and sha256. The image keeps the compiled bcrypto, bdb, goosig, and unbound addons and omits the rest of each node-gyp build directory.
+`hsd` v8.0.0 is the default. It is downloaded from upstream at build time and is not stored in the git repo. A build with this repo's `./dkmk` also checks the pinned commit and sha256. The image keeps the compiled bcrypto, bdb, goosig, and unbound addons and omits the rest of each node-gyp build directory. `dig` is built from pinned [mini-dig](https://github.com/james-stevens/mini-dig).
 
 Full notes: <https://github.com/IsThisYou-org/is-this-you-hsd-full-node>
 

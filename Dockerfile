@@ -10,11 +10,16 @@
 # Another release needs only the tag:
 #
 #   docker build --build-arg HSD_TAG=vX.Y.Z .
+#
+# dig is built from mini-dig. MINI_DIG_COMMIT is the pinned master commit.
+# MINI_DIG_SHA256 is the sha256 of that commit archive.
 FROM alpine:3.24 AS builder
 
 ARG HSD_TAG=v8.0.0
 ARG HSD_COMMIT=
 ARG HSD_TARBALL_SHA256=
+ARG MINI_DIG_COMMIT=ca29a0233b2be785a0f69e2de9e7e05dc6db4380
+ARG MINI_DIG_SHA256=986b001268b4ca33b24aa554dd9f7eca54fd06e8f8b0e970358c001d684bd0c9
 
 RUN apk add --no-cache \
         bash \
@@ -99,6 +104,25 @@ RUN cd /src/rd_bit_proxy \
     && make ALL CFLAGS="-O2 -Wall -Wextra -Wshadow -pedantic -Wno-variadic-macros -Wnull-dereference -Wformat=2 -Wno-format-y2k -I/src/compat" \
     && strip -p rd_bit_proxy
 
+# Download the pinned mini-dig commit archive, check the hash, and compile dig.
+RUN set -eu; \
+    curl -fsSL -o mini-dig.tar.gz \
+      "https://github.com/james-stevens/mini-dig/archive/${MINI_DIG_COMMIT}.tar.gz"; \
+    echo "${MINI_DIG_SHA256}  mini-dig.tar.gz" | sha256sum -c -; \
+    mkdir -p mini-dig-src; \
+    tar -xzf mini-dig.tar.gz -C mini-dig-src; \
+    set -- mini-dig-src/*/; \
+    if [ "$#" -ne 1 ] || [ ! -d "$1" ]; then \
+      echo "mini-dig archive should contain one top-level directory" >&2; \
+      exit 1; \
+    fi; \
+    mv "${1%/}" /src/mini-dig; \
+    rm -rf mini-dig-src mini-dig.tar.gz; \
+    cd /src/mini-dig; \
+    make clean; \
+    make ALL; \
+    strip -p dig
+
 FROM alpine:3.24
 
 RUN apk add --no-cache nodejs su-exec \
@@ -120,6 +144,7 @@ COPY --from=builder /src/hsd/node_modules /usr/local/hsd/node_modules
 COPY --from=builder /src/hsd/package.json /usr/local/hsd/package.json
 COPY --from=builder /src/hsd/UPSTREAM /usr/local/hsd/UPSTREAM
 COPY --from=builder /src/rd_bit_proxy/rd_bit_proxy /usr/local/bin/rd_bit_proxy
+COPY --from=builder /src/mini-dig/dig /usr/local/bin/dig
 
 COPY bin/ /usr/local/bin/
 COPY inittab /etc/inittab
